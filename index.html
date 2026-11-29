@@ -36,6 +36,8 @@ svg{width:100%;height:auto;background:var(--bg);border:1px solid var(--bd);borde
 <label>Исходная база<select id="src"></select></label>
 <label>Новая база<select id="dst"></select></label>
 <button id="swap" title="Поменять местами">⇄</button>
+<label>Установ<select id="flip"><option value="">Лицевая сторона (как на чертеже)</option><option value="Y">Переворот вокруг длинной стороны (Y зеркалится)</option><option value="X">Переворот вокруг короткой стороны (X зеркалится)</option></select></label>
+<label class="ck"><input type="checkbox" id="only">Только отверстия этой стороны</label>
 <label class="ck"><input type="checkbox" id="lbl">Подписи координат</label>
 <button class="p" id="copy">Копировать TSV</button>
 </div><div id="st"></div></div>
@@ -52,7 +54,7 @@ svg{width:100%;height:auto;background:var(--bg);border:1px solid var(--bd);borde
 <div class="c"><h2>Библиотека деталей</h2><div class="r"><label>Название<input id="lname" placeholder="НЛС-24006-16-04 Дверь" style="width:240px"></label><button class="p" id="lsave">Сохранить текущую</button><label>Сохранённые<select id="lib" style="min-width:220px"></select></label><button id="lopen">Открыть</button><button id="ldel">Удалить</button></div><div class="r" style="margin-top:10px"><button id="lfile">Сохранить деталь в файл</button><button id="lexp">Экспорт библиотеки</button><button id="lhtml">Скачать HTML с моими деталями</button><label>Открыть из файла (деталь или библиотека)<input type="file" id="limp" accept=".json,application/json,text/plain"></label><button id="limpt">Открыть из текста</button></div><textarea id="ljson" style="margin-top:8px;min-height:50px" placeholder="Сюда попадает экспорт, сюда же можно вставить JSON для импорта"></textarea><div id="warn" class="bd" style="font-size:13px;margin-top:8px"></div><div id="ls" class="h"></div></div>
 
 <div class="c"><h2>Отверстия</h2><div class="sc"><table id="t"><thead><tr>
-<th>№</th><th>D</th><th>H</th><th>X</th><th>Y</th><th>Z</th><th>Тип</th><th>Торец</th><th></th>
+<th>№</th><th>D</th><th>H</th><th>X</th><th>Y</th><th>Z</th><th>Обр.</th><th>Тип</th><th>Торец</th><th></th>
 </tr></thead><tbody></tbody></table></div>
 <div class="r" style="margin-top:10px"><button id="add">+ Отверстие</button><button id="clr">Очистить всё</button><button id="rst">Загрузить пример</button><button id="rall">Сбросить всё</button></div>
 <div class="h">Торцевое: выбери сторону, как она видна на чертеже (слева, справа, сверху, снизу). D – диаметр, H – глубина от кромки к центру, Z – расстояние от лицевой стороны до оси отверстия (толщина T задаётся вверху). X и Y – место вдоль кромки.</div></div>
@@ -72,7 +74,7 @@ var FX={BL:0,TL:0,BR:1,TR:1},FY={BL:0,TL:1,BR:0,TR:1};
 var SIDES={"":"—",L:"Левая",R:"Правая",B:"Нижняя",T:"Верхняя"};
 var COL={"лиц.":"#1f6feb","скв.":"#c26a00","торц.":"#188038"};
 var rows=[],sel=-1;
-function add(n,d,h,x,y,t){rows.push({n:n,d:d,h:h,x:x,y:y,t:t,s:"",z:""})}
+function add(n,d,h,x,y,t){rows.push({n:n,d:d,h:h,x:x,y:y,t:t,s:"",z:"",b:false})}
 function init(){rows=[];
 [[630,40],[630,563],[638,20],[638,60],[638,543],[638,583],[654,16],[654,64],[654,539],[654,587]].forEach(function(p,i){add(i+1,2,2,p[0],p[1],"лиц.")});
 [[14,20],[14,60],[14,543],[14,583],[36,40],[36,563]].forEach(function(p,i){add(i+11,2,2,p[0],p[1],"лиц.")});
@@ -83,16 +85,17 @@ function $(i){return document.getElementById(i)}
 function fill(sel,v){Object.keys(C).forEach(function(k){var o=document.createElement("option");o.value=k;o.textContent=C[k];sel.appendChild(o)});sel.value=v}
 fill($("src"),"BL");fill($("dst"),"TL");
 function dims(){var L=+$("L").value,W=+$("W").value,T=+$("T").value;return{L:L>0?L:660,W:W>0?W:603,T:T>0?T:16}}
-function conv(r,s,t){var D=dims(),fx=FX[s]^FX[t],fy=FY[s]^FY[t],x=+r.x,y=+r.y,ns=r.s;
-return{x:fx?D.L-x:x,y:fy?D.W-y:y,s:ns}}
+function conv(r,s,t,f){var D=dims(),x=+r.x,y=+r.y,ns=r.s;if(FX[s])x=D.L-x;if(FY[s])y=D.W-y;if(f==="Y"){y=D.W-y;ns={T:"B",B:"T"}[ns]||ns}else if(f==="X"){x=D.L-x;ns={L:"R",R:"L"}[ns]||ns}if(FX[t])x=D.L-x;if(FY[t])y=D.W-y;return{x:x,y:y,s:ns}}
+function zf(r,f){var T=dims().T;return(f&&r.z!==""&&r.z!=null&&!isNaN(+r.z))?T-r.z:r.z}
+function vis(r,f){return !$("only").checked||(f?!!r.b:!r.b)}
 function autoSide(P){var D=dims(),d={L:P.x,R:D.L-P.x,B:P.y,T:D.W-P.y},k="L";for(var q in d)if(d[q]<d[k])k=q;return k}
 function shape(r,p,col,rad,on,u,X,Y,L,W){var fo=on?0.9:0.35,st=on?"currentColor":col,sw=on?u*2.5:u;
 if(r.t!=="торц."||!(+r.d>0))return '<circle cx="'+X(p.x)+'" cy="'+Y(p.y)+'" r="'+rad+'" fill="'+col+'" fill-opacity="'+fo+'" stroke="'+st+'" stroke-width="'+sw+'"/>';
 var sd=r.s||autoSide(p),w=Math.max(+r.d,u*2.5),h=Math.max(+r.h>0?+r.h:10,u*3),x0,y0,rw,rh;
 if(sd==="L"){x0=0;y0=p.y+w/2;rw=h;rh=w}else if(sd==="R"){x0=L-h;y0=p.y+w/2;rw=h;rh=w}else if(sd==="B"){x0=p.x-w/2;y0=h;rw=w;rh=h}else{x0=p.x-w/2;y0=W;rw=w;rh=h}
 return '<rect x="'+X(x0)+'" y="'+Y(y0)+'" width="'+rw+'" height="'+rh+'" fill="'+col+'" fill-opacity="'+fo+'" stroke="'+st+'" stroke-width="'+sw+'"/>'}
-function tiles(){var D=dims(),s=$("src").value,t=$("dst").value,T=D.T,pad=T*0.35,o="",n=0;
-rows.forEach(function(r,i){if(r.t!=="торц.")return;n++;var P=conv(r,s,"BL"),sd=r.s||autoSide(P),c=conv(r,s,t),al=(sd==="L"||sd==="R")?c.y:c.x,zb=(r.z===""||r.z==null||isNaN(+r.z)),z=zb?T/2:+r.z,d=+r.d||0,rad=d/2,b2=d>T||z-rad<0||z+rad>T,cs=b2?"#d93025":COL["торц."];
+function tiles(){var D=dims(),s=$("src").value,t=$("dst").value,fl=$("flip").value,T=D.T,pad=T*0.35,o="",n=0;
+rows.forEach(function(r,i){if(r.t!=="торц."||!vis(r,fl))return;n++;var P=conv(r,s,"BL",fl),sd=P.s||autoSide(P),c=conv(r,s,t,fl),al=(sd==="L"||sd==="R")?c.y:c.x,zb=(r.z===""||r.z==null||isNaN(+r.z)),z=zb?T/2:+zf(r,fl),d=+r.d||0,rad=d/2,b2=d>T||z-rad<0||z+rad>T,cs=b2?"#d93025":COL["торц."];
 o+='<div class="tile'+(i===sel?" on":"")+'" data-pick="'+i+'"><svg viewBox="0 0 '+(T+2*pad)+' '+(T+2*pad)+'"><rect x="'+pad+'" y="'+pad+'" width="'+T+'" height="'+T+'" fill="none" stroke="currentColor" stroke-width="'+T*0.04+'"/><circle cx="'+(pad+T/2)+'" cy="'+(pad+z)+'" r="'+rad+'" fill="'+cs+'" fill-opacity="0.4" stroke="'+cs+'" stroke-width="'+T*0.04+'"/></svg><b>№'+esc(r.n)+' Ø'+esc(r.d)+' × '+esc(r.h===""?"?":r.h)+'</b><br>Z '+fmt(z)+(zb?' (по центру)':'')+' из '+fmt(T)+'<br>'+SIDES[sd]+', вдоль: '+fmt(al)+(b2?'<br><span class="bd">не помещается в толщину</span>':'')+'</div>'});
 $("en").innerHTML=n?o:'<span class="h">Торцевых отверстий нет. Выбери тип «торц.» и сторону.</span>'}
 function phys(r,s){var D=dims(),x=+r.x,y=+r.y;return{x:FX[s]?D.L-x:x,y:FY[s]?D.W-y:y}}
@@ -104,9 +107,9 @@ rows.forEach(function(r,i){var tr=document.createElement("tr");tr.dataset.row=i;
 var sd="<select data-i='"+i+"' data-k='s'>"+Object.keys(SIDES).map(function(k){return "<option value='"+k+"'"+(r.s===k?" selected":"")+">"+SIDES[k]+"</option>"}).join("")+"</select>";
 var ty="<select data-i='"+i+"' data-k='t'>"+["лиц.","скв.","торц."].map(function(k){return "<option"+(r.t===k?" selected":"")+">"+k+"</option>"}).join("")+"</select>";
 function inp(k,num){return "<td><input"+(num?" type='number'":"")+" data-i='"+i+"' data-k='"+k+"' value='"+esc(r[k])+"'></td>"}
-tr.innerHTML=inp("n")+inp("d")+inp("h")+inp("x",1)+inp("y",1)+inp("z",1)+"<td>"+ty+"</td><td>"+sd+"</td><td><button data-del='"+i+"'>×</button></td>";
+tr.innerHTML=inp("n")+inp("d")+inp("h")+inp("x",1)+inp("y",1)+inp("z",1)+"<td><input type='checkbox' data-i='"+i+"' data-k='b'"+(r.b?" checked":"")+"></td><td>"+ty+"</td><td>"+sd+"</td><td><button data-del='"+i+"'>×</button></td>";
 b.appendChild(tr)});calc()}
-function svgDraw0(el,base){var D=dims(),L=D.L,W=D.W,m=Math.max(L,W)*0.13,u=Math.max(L,W)/450,fs=u*11;
+function svgDraw0(el,base,fl){var D=dims(),L=D.L,W=D.W,m=Math.max(L,W)*0.13,u=Math.max(L,W)/450,fs=u*11;
 var h='<svg xmlns="http://www.w3.org/2000/svg"></svg>';var o='';
 function X(x){return x+m}function Y(y){return W-y+m}
 o+='<rect x="'+X(0)+'" y="'+Y(W)+'" width="'+L+'" height="'+W+'" fill="none" stroke="currentColor" stroke-width="'+u*1.5+'"/>';
@@ -117,38 +120,38 @@ o+='<g stroke="#d93025" stroke-width="'+u*2+'" fill="#d93025" font-size="'+fs*1.
 +'<line x1="'+X(ox)+'" y1="'+Y(oy)+'" x2="'+X(ox+dx*al)+'" y2="'+Y(oy)+'"/><line x1="'+X(ox)+'" y1="'+Y(oy)+'" x2="'+X(ox)+'" y2="'+Y(oy+dy*al)+'"/>'
 +'<circle cx="'+X(ox)+'" cy="'+Y(oy)+'" r="'+u*4+'"/><text stroke="none" x="'+X(ox+dx*al*1.12)+'" y="'+(Y(oy)+fs*0.4)+'" text-anchor="middle">X</text><text stroke="none" x="'+(X(ox)+fs*0.8)+'" y="'+(Y(oy+dy*al*1.12)+fs*0.4)+'" text-anchor="middle">Y</text></g>';
 var s0=$("src").value;
-rows.forEach(function(r,i){var p=phys(r,s0),c=conv(r,s0,base),isb=bad(r),col=isb?"#d93025":(COL[r.t]||"#888"),rad=Math.max((+r.d||2)/2,u*2.2),on=i===sel;
-o+='<g data-pick="'+i+'" style="cursor:pointer">'+shape(r,p,col,rad,on,u,X,Y,L,W);
+rows.forEach(function(r,i){if(!vis(r,fl))return;var p=conv(r,s0,"BL",fl),c=conv(r,s0,base,fl),isb=bad(r),col=isb?"#d93025":(COL[r.t]||"#888"),rad=Math.max((+r.d||2)/2,u*2.2),on=i===sel;
+o+='<g data-pick="'+i+'" style="cursor:pointer">'+shape(Object.assign({},r,{s:p.s}),p,col,rad,on,u,X,Y,L,W);
 if(on||$("lbl").checked)o+='<text x="'+(X(p.x)+rad+u*2)+'" y="'+(Y(p.y)-rad)+'" font-size="'+fs*0.8+'" fill="currentColor">'+(on||!$("lbl").checked?r.n+": ":"")+fmt(c.x)+","+fmt(c.y)+'</text>';
 else o+='';
 o+='<title>№'+esc(r.n)+" "+r.t+" Ø"+esc(r.d)+(r.t==="торц."?" H"+esc(r.h)+" Z"+esc(r.z):"")+" X"+fmt(c.x)+" Y"+fmt(c.y)+'</title></g>'});
 el.setAttribute("viewBox","0 0 "+(L+2*m)+" "+(W+2*m));el.innerHTML=o}
-function svgDraw(el,base){try{svgDraw0(el,base)}catch(e){el.setAttribute("viewBox","0 0 400 60");el.innerHTML='<text x="10" y="35" font-size="14" fill="#d93025">Ошибка чертежа: '+esc(e.message)+'</text>'}}
+function svgDraw(el,base,fl){try{svgDraw0(el,base,fl)}catch(e){el.setAttribute("viewBox","0 0 400 60");el.innerHTML='<text x="10" y="35" font-size="14" fill="#d93025">Ошибка чертежа: '+esc(e.message)+'</text>'}}
 function ask(b,msg,fn){if(b.dataset.arm){clearTimeout(+b.dataset.arm);delete b.dataset.arm;b.textContent=b.dataset.t;fn();return}b.dataset.t=b.textContent;b.textContent=msg;b.dataset.arm=setTimeout(function(){delete b.dataset.arm;b.textContent=b.dataset.t},5000)}
 function calc(){var s=$("src").value,t=$("dst").value;
 document.querySelectorAll("#t tbody tr").forEach(function(tr,i){tr.className=(i===sel?"sel ":"")+(bad(rows[i])?"bad":"")});
-var rh="";rows.forEach(function(r,i){var c=conv(r,s,t),hh=(r.h===""||r.h==null)?(r.t==="скв."?"скв.":"—"):r.h;
-rh+="<tr data-row='"+i+"' class='"+(i===sel?"sel ":"")+(bad(r)?"bad":"")+"'><td>"+esc(r.n)+"</td><td>"+esc(r.d)+"</td><td>"+esc(hh)+"</td><td class='o'>"+fmt(c.x)+"</td><td class='o'>"+fmt(c.y)+"</td><td>"+esc(r.z===""||r.z==null?"—":r.z)+"</td><td>"+r.t+"</td><td>"+(r.t==="торц."?SIDES[c.s]:"—")+"</td></tr>"});
-$("rtb").innerHTML=rh;$("rtt").textContent=($("lname").value.trim()?$("lname").value.trim()+" · ":"")+"новая база: "+C[t].toLowerCase();
+var fl=$("flip").value,rh="";rows.forEach(function(r,i){if(!vis(r,fl))return;var c=conv(r,s,t,fl),hh=(r.h===""||r.h==null)?(r.t==="скв."?"скв.":"—"):r.h;
+rh+="<tr data-row='"+i+"' class='"+(i===sel?"sel ":"")+(bad(r)?"bad":"")+"'><td>"+esc(r.n)+"</td><td>"+esc(r.d)+"</td><td>"+esc(hh)+"</td><td class='o'>"+fmt(c.x)+"</td><td class='o'>"+fmt(c.y)+"</td><td>"+esc(r.z===""||r.z==null?"—":zf(r,fl))+"</td><td>"+r.t+"</td><td>"+(r.t==="торц."?SIDES[c.s]:"—")+"</td></tr>"});
+$("rtb").innerHTML=rh;$("rtt").textContent=($("lname").value.trim()?$("lname").value.trim()+" · ":"")+"новая база: "+C[t].toLowerCase()+(fl?" · после переворота":"");
 var h="<tr><th>№</th><th>Тип</th>"+Object.keys(C).map(function(k){return "<th>"+C[k]+"<br>X / Y</th>"}).join("")+"</tr>";
-rows.forEach(function(r){h+="<tr><td>"+esc(r.n)+"</td><td>"+r.t+"</td>"+Object.keys(C).map(function(k){var c=conv(r,s,k);return "<td>"+fmt(c.x)+" / "+fmt(c.y)+"</td>"}).join("")+"</tr>"});
+rows.forEach(function(r){if(!vis(r,fl))return;h+="<tr><td>"+esc(r.n)+"</td><td>"+r.t+"</td>"+Object.keys(C).map(function(k){var c=conv(r,s,k,fl);return "<td>"+fmt(c.x)+" / "+fmt(c.y)+"</td>"}).join("")+"</tr>"});
 $("all").innerHTML=h;
 $("t1").textContent="Исходная база: "+C[s];$("t2").textContent="Новая база: "+C[t];
-svgDraw($("s1"),s);svgDraw($("s2"),t);try{tiles()}catch(e){}
+svgDraw($("s1"),s,"");svgDraw($("s2"),t,$("flip").value);try{tiles()}catch(e){}
 var nb=rows.filter(bad).length,seen={},dup=0;rows.forEach(function(r){var k=[r.x,r.y,r.t].join("|");if(seen[k])dup++;seen[k]=1});
 $("st").innerHTML="Отверстий: <b>"+rows.length+"</b> · "+(nb?'<span class="bd">вне детали: '+nb+"</span>":'<span class="gd">все внутри детали</span>')+(dup?' · <span class="bd">дубли: '+dup+"</span>":"");save()}
-function save(){try{localStorage.setItem("holecalc1",JSON.stringify({rows:rows,L:$("L").value,W:$("W").value,src:$("src").value,dst:$("dst").value,lbl:$("lbl").checked,T:$("T").value,name:$("lname").value}))}catch(e){}}
-function clean(a){return (Array.isArray(a)?a:[]).filter(function(r){return r&&typeof r==="object"}).map(function(r){return{n:r.n==null?"":r.n,d:r.d==null?"":r.d,h:r.h==null?"":r.h,x:r.x==null?0:r.x,y:r.y==null?0:r.y,t:["лиц.","скв.","торц."].indexOf(r.t)<0?"лиц.":r.t,s:SIDES[r.s]==null?"":r.s,z:r.z==null?"":r.z}})}
-function applyState(d){rows=clean(d.rows);var L=+d.L,W=+d.W;$("L").value=L>0?L:660;$("W").value=W>0?W:603;var T=+d.T;$("T").value=T>0?T:16;$("src").value=C[d.src]?d.src:"BL";$("dst").value=C[d.dst]?d.dst:"TL";$("lbl").checked=!!d.lbl;if(d.name!=null)$("lname").value=d.name}
+function save(){try{localStorage.setItem("holecalc1",JSON.stringify({rows:rows,L:$("L").value,W:$("W").value,src:$("src").value,dst:$("dst").value,lbl:$("lbl").checked,flip:$("flip").value,only:$("only").checked,T:$("T").value,name:$("lname").value}))}catch(e){}}
+function clean(a){return (Array.isArray(a)?a:[]).filter(function(r){return r&&typeof r==="object"}).map(function(r){return{n:r.n==null?"":r.n,d:r.d==null?"":r.d,h:r.h==null?"":r.h,x:r.x==null?0:r.x,y:r.y==null?0:r.y,t:["лиц.","скв.","торц."].indexOf(r.t)<0?"лиц.":r.t,s:SIDES[r.s]==null?"":r.s,z:r.z==null?"":r.z,b:!!r.b}})}
+function applyState(d){rows=clean(d.rows);var L=+d.L,W=+d.W;$("L").value=L>0?L:660;$("W").value=W>0?W:603;var T=+d.T;$("T").value=T>0?T:16;$("src").value=C[d.src]?d.src:"BL";$("dst").value=C[d.dst]?d.dst:"TL";$("lbl").checked=!!d.lbl;$("flip").value=(d.flip==="X"||d.flip==="Y")?d.flip:"";$("only").checked=!!d.only;if(d.name!=null)$("lname").value=d.name}
 function load(){try{var d=JSON.parse(localStorage.getItem("holecalc1")||"null");if(d&&d.rows)applyState(d)}catch(e){}}
 function pick(i){sel=(sel===i?-1:i);calc()}
-document.addEventListener("input",function(e){var d=e.target.dataset;if(d&&d.k){rows[+d.i][d.k]=e.target.value;calc()}if(e.target.id==="L"||e.target.id==="W"||e.target.id==="T"||e.target.id==="lname")calc()});
-document.addEventListener("change",function(e){var d=e.target.dataset;if(e.target.id==="src"||e.target.id==="dst"||e.target.id==="lbl"||(d&&(d.k==="s"||d.k==="t")))calc()});
+document.addEventListener("input",function(e){var d=e.target.dataset;if(d&&d.k){rows[+d.i][d.k]=(e.target.type==="checkbox"?e.target.checked:e.target.value);calc()}if(e.target.id==="L"||e.target.id==="W"||e.target.id==="T"||e.target.id==="lname")calc()});
+document.addEventListener("change",function(e){var d=e.target.dataset;if(e.target.id==="src"||e.target.id==="dst"||e.target.id==="lbl"||e.target.id==="flip"||e.target.id==="only"||(d&&(d.k==="s"||d.k==="t")))calc()});
 document.addEventListener("click",function(e){var g=e.target.closest&&e.target.closest("[data-pick]");if(g){pick(+g.dataset.pick);return}
 var d=e.target.dataset&&e.target.dataset.del;if(d!==undefined){rows.splice(+d,1);sel=-1;build();return}
 var tr=e.target.closest&&e.target.closest("#t tbody tr");if(tr&&sel!==+tr.dataset.row)pick(+tr.dataset.row)});
 document.addEventListener("focusin",function(e){var tr=e.target.closest&&e.target.closest("#t tbody tr");if(tr&&sel!==+tr.dataset.row){sel=+tr.dataset.row;calc()}});
-$("add").onclick=function(){var n=rows.length?(+rows[rows.length-1].n||rows.length)+1:1;rows.push({n:n,d:2,h:2,x:0,y:0,t:"лиц.",s:"",z:""});sel=rows.length-1;build()};
+$("add").onclick=function(){var n=rows.length?(+rows[rows.length-1].n||rows.length)+1:1;rows.push({n:n,d:2,h:2,x:0,y:0,t:"лиц.",s:"",z:"",b:false});sel=rows.length-1;build()};
 $("clr").onclick=function(){if(!rows.length)return;ask($("clr"),"Очистить? Нажми ещё раз",function(){rows=[];sel=-1;build()})};
 $("swap").onclick=function(){var a=$("src").value;$("src").value=$("dst").value;$("dst").value=a;calc()};
 function parse(txt){var out=[],skip=0;txt.split(/\r?\n/).forEach(function(line){line=line.trim();if(!line)return;
@@ -164,11 +167,11 @@ if(replace)rows=[];p.rows.forEach(function(r,i){if(r.n==="")r.n=rows.length+1;ro
 sel=-1;build();$("ps").textContent="Добавлено: "+p.rows.length+(p.skip?", пропущено строк: "+p.skip:"")}
 $("rep").onclick=function(){imp(true)};$("app").onclick=function(){imp(false)};
 $("copy").onclick=function(){var s=$("src").value,t=$("dst").value,out="№\tD\tH\tX\tY\tZ\tТип\tТорец\n";
-rows.forEach(function(r){var c=conv(r,s,t);out+=[r.n,r.d,r.h,fmt(c.x),fmt(c.y),r.z,r.t,r.t==="торц."?SIDES[c.s]:""].join("\t")+"\n"});
+var fl=$("flip").value;rows.forEach(function(r){if(!vis(r,fl))return;var c=conv(r,s,t,fl);out+=[r.n,r.d,r.h,fmt(c.x),fmt(c.y),zf(r,fl),r.t,r.t==="торц."?SIDES[c.s]:""].join("\t")+"\n"});
 var b=$("copy");function ok(){b.textContent="Скопировано";setTimeout(function(){b.textContent="Копировать TSV"},1500)}
 try{navigator.clipboard.writeText(out).then(ok,function(){})}catch(x){}};
 $("rst").onclick=function(){function go(){init();sel=-1;build()}if(rows.length)ask($("rst"),"Заменить таблицу примером? Ещё раз",go);else go()};
-$("rall").onclick=function(){ask($("rall"),"Стереть рабочую таблицу? Ещё раз",function(){try{localStorage.removeItem("holecalc1")}catch(e){}rows=[];$("L").value=660;$("W").value=603;$("T").value=16;$("src").value="BL";$("dst").value="TL";$("lbl").checked=false;$("lname").value="";sel=-1;build()})};
+$("rall").onclick=function(){ask($("rall"),"Стереть рабочую таблицу? Ещё раз",function(){try{localStorage.removeItem("holecalc1")}catch(e){}rows=[];$("L").value=660;$("W").value=603;$("T").value=16;$("src").value="BL";$("dst").value="TL";$("lbl").checked=false;$("flip").value="";$("only").checked=false;$("lname").value="";sel=-1;build()})};
 var LK="holecalc_lib",MEM={},OKS=null;
 function storOK(){if(OKS!==null)return OKS;try{localStorage.setItem("hc_t","1");OKS=localStorage.getItem("hc_t")==="1";localStorage.removeItem("hc_t")}catch(e){OKS=false}return OKS}
 function libGet(){if(storOK()){try{return JSON.parse(localStorage.getItem(LK)||"{}")||{}}catch(e){}}return MEM}
